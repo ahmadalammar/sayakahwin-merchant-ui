@@ -24,20 +24,21 @@ import CIcon from '@coreui/icons-react'
 import {
   cilCalendar,
   cilCreditCard,
-  cilSpeedometer,
   cilStar,
   cilTags,
   cilArrowRight,
+  cilBolt,
 } from '@coreui/icons'
 import merchantService from '../../services/merchantService'
 import authService from '../../services/auth'
 import PageTitle from '../../components/PageTitle'
+import { formatRm } from '../../components/coupon/CouponLinkModal'
 
 const parseApiDate = (value) => {
   if (!value) return null
   const str = String(value).trim()
   if (str.includes('T')) return new Date(str)
-  const d = new Date(str.replace(' ', 'T') + 'Z')
+  const d = new Date(`${str.replace(' ', 'T')}Z`)
   return isNaN(d.getTime()) ? new Date(value) : d
 }
 
@@ -64,29 +65,25 @@ const Dashboard = () => {
         setLoading(false)
         return
       }
-
       try {
         const data = await merchantService.getDashboardData()
-        if (data) {
-          setDashboardData(data)
-        }
+        if (data) setDashboardData(data)
       } catch (err) {
         setError(err.message)
       } finally {
         setLoading(false)
       }
     }
-
     fetchDashboardData()
-  }, [user])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) {
     return (
       <>
-        <PageTitle title="Dashboard" description="View your license, credits, and event statistics" />
+        <PageTitle title="Partner Overview" description="Pay-As-You-Go partner dashboard" />
         <div className="loading-container">
           <CSpinner />
-          <p>Loading dashboard...</p>
+          <p>Loading partner overview...</p>
         </div>
       </>
     )
@@ -95,7 +92,7 @@ const Dashboard = () => {
   if (error) {
     return (
       <>
-        <PageTitle title="Dashboard" description="View your license, credits, and event statistics" />
+        <PageTitle title="Partner Overview" description="Pay-As-You-Go partner dashboard" />
         <CContainer fluid>
           <CAlert color="danger">
             <strong>Error:</strong> {error}
@@ -108,116 +105,107 @@ const Dashboard = () => {
   if (!dashboardData) {
     return (
       <>
-        <PageTitle title="Dashboard" description="View your license, credits, and event statistics" />
+        <PageTitle title="Partner Overview" description="Pay-As-You-Go partner dashboard" />
         <CContainer fluid>
-          <CAlert color="info">No dashboard data available.</CAlert>
+          <CAlert color="info">No partner data available.</CAlert>
         </CContainer>
       </>
     )
   }
 
-  const { license, upcomingEvents, daily_chart_data } = dashboardData
-
-  const creditUsage =
-    license.total_credits > 0
-      ? ((license.total_credits - license.event_credits_remaining) / license.total_credits) * 100
-      : 0
-  const creditsUsed = license.total_credits - license.event_credits_remaining
+  const { license = {}, payg = {}, coupon_stats = {}, upcomingEvents = [], daily_chart_data = [] } =
+    dashboardData
 
   const endDate = parseApiDate(license.end_date)
   const daysRemaining = endDate
     ? Math.max(0, Math.ceil((endDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
     : 0
 
-  const quickActions = [
-    {
-      title: 'Issue coupon',
-      description: 'Get a Studio link for your customer',
-      icon: cilTags,
-      to: '/coupons',
-      color: 'purple',
-    },
-    {
-      title: 'View events',
-      description: 'Manage all your events',
-      icon: cilCalendar,
-      to: '/events',
-      color: 'cream',
-    },
-  ]
-
   const statCards = [
     {
-      label: 'Credits available',
-      value: license.event_credits_remaining,
-      sub: `of ${license.total_credits} total`,
+      label: 'Unbilled PAYG Balance',
+      value: formatRm(payg.unbilled_balance_sen),
+      sub: `of ${formatRm(payg.credit_limit_sen)} credit cap`,
       icon: cilCreditCard,
       to: '/license',
       accent: 'purple',
     },
     {
-      label: 'Upcoming events',
-      value: upcomingEvents?.length || 0,
-      sub: 'scheduled soon',
-      icon: cilCalendar,
-      to: '/events',
-      accent: 'pink',
+      label: 'Wholesale Margin',
+      value: `${license.wholesale_discount_pct || 0}% OFF`,
+      sub: license.package_name || 'No active license',
+      icon: cilBolt,
+      to: '/license',
+      accent: 'gold',
     },
     {
-      label: 'Cards created',
-      value: creditsUsed,
-      sub: `${creditUsage.toFixed(0)}% of credits used`,
-      icon: cilSpeedometer,
-      to: '/events',
+      label: 'Vouchers Claimed',
+      value: coupon_stats.redeemed_count || 0,
+      sub: `${coupon_stats.pending_count || 0} pending (RM0 unbilled)`,
+      icon: cilTags,
+      to: '/coupons',
       accent: 'navy',
     },
     {
-      label: 'Days remaining',
-      value: daysRemaining,
-      sub: `until ${formatDate(license.end_date)}`,
+      label: 'License Validity',
+      value: license.isValid ? `${daysRemaining}d` : 'Expired',
+      sub: license.end_date ? `until ${formatDate(license.end_date)}` : 'Contact Admin',
       icon: cilStar,
       to: '/license',
-      accent: 'gold',
+      accent: 'pink',
     },
   ]
 
   return (
     <>
-      <PageTitle title="Dashboard" description="View your license, credits, and event statistics" />
+      <PageTitle title="Partner Overview" description="Pay-As-You-Go partner dashboard" />
       <CContainer fluid>
-        {/* Welcome + quick actions */}
-        <div className="dashboard-hero mb-4">
+        {/* Hero */}
+        <div className="payg-banner mb-4">
           <CRow className="align-items-center g-4">
-            <CCol lg={6}>
-              <p className="dashboard-hero-eyebrow mb-2">Merchant portal</p>
-              <h2 className="dashboard-hero-title mb-2">
+            <CCol lg={7}>
+              <div className="payg-banner-eyebrow mb-2">
+                SayaKahwin B2B Partner Portal · Pay-As-You-Go
+              </div>
+              <h2 className="text-white mb-2">
                 Welcome back{user?.name ? `, ${user.name}` : ''}
               </h2>
-              <p className="dashboard-hero-text mb-0">
-                Manage wedding cards, issue Studio coupons, and track your subscription — all in
-                one place.
+              <p className="mb-0" style={{ color: 'rgba(248, 245, 239, 0.85)' }}>
+                Bundle any wedding card plan & reception add-ons into one Studio link for your
+                couples. Issue unlimited vouchers at RM0 — only pay your partner rate when claimed.
               </p>
             </CCol>
-            <CCol lg={6}>
-              <div className="dashboard-quick-actions">
-                {quickActions.map((action) => (
-                  <Link key={action.to} to={action.to} className={`dashboard-quick-action dashboard-quick-action--${action.color}`}>
-                    <div className="dashboard-quick-action-icon">
-                      <CIcon icon={action.icon} />
-                    </div>
-                    <div className="dashboard-quick-action-text">
-                      <strong>{action.title}</strong>
-                      <span>{action.description}</span>
-                    </div>
-                    <CIcon icon={cilArrowRight} className="dashboard-quick-action-arrow" size="sm" />
-                  </Link>
-                ))}
+            <CCol lg={5}>
+              <div className="d-flex flex-column gap-2">
+                <CButton
+                  color="light"
+                  size="lg"
+                  className="d-flex justify-content-between align-items-center fw-semibold"
+                  onClick={() => navigate('/coupons')}
+                >
+                  <span>
+                    <CIcon icon={cilTags} className="me-2" />
+                    Create Combined Plan + Add-on Voucher
+                  </span>
+                  <CIcon icon={cilArrowRight} size="sm" />
+                </CButton>
+                <CButton
+                  color="outline-light"
+                  className="d-flex justify-content-between align-items-center"
+                  onClick={() => navigate('/license')}
+                >
+                  <span>
+                    <CIcon icon={cilCreditCard} className="me-2" />
+                    View License & PAYG Ledger ({formatRm(payg.unbilled_balance_sen)} due)
+                  </span>
+                  <CIcon icon={cilArrowRight} size="sm" />
+                </CButton>
               </div>
             </CCol>
           </CRow>
         </div>
 
-        {/* Stats Cards */}
+        {/* KPI Cards */}
         <CRow className="mb-4 g-3">
           {statCards.map((stat) => (
             <CCol sm={6} lg={3} key={stat.label}>
@@ -237,61 +225,64 @@ const Dashboard = () => {
           ))}
         </CRow>
 
-        {/* License + coupon CTA */}
+        {/* License & PAYG Credit Meter + Quick Bundle Card */}
         <CRow className="mb-4 g-3">
           <CCol lg={8}>
-            <CCard className="card-primary h-100">
-              <CCardHeader>
-                <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                  <div>
-                    <strong>License & subscription</strong>
-                    <p className="text-muted mb-0">Your current package and credit usage</p>
-                  </div>
-                  <CBadge className="badge-navy px-3 py-2">{license.package_name}</CBadge>
+            <CCard className="h-100">
+              <CCardHeader className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div>
+                  <strong>B2B License & Pay-As-You-Go Credit Line</strong>
+                  <p className="text-muted small mb-0">
+                    Your wholesale discount & postpaid credit line status
+                  </p>
                 </div>
+                <CBadge color={license.isValid ? 'success' : 'danger'} className="px-3 py-2">
+                  {license.package_name || 'No License'}
+                </CBadge>
               </CCardHeader>
               <CCardBody>
-                <CRow className="align-items-center">
-                  <CCol md={5} className="mb-3 mb-md-0">
-                    <div className="dashboard-license-details">
-                      <div className="dashboard-license-row">
-                        <span>Package</span>
-                        <strong>{license.package_name}</strong>
+                <CRow className="align-items-center g-3">
+                  <CCol md={5}>
+                    <div className="d-flex flex-column gap-2 small">
+                      <div className="d-flex justify-content-between pb-2 border-bottom">
+                        <span className="text-muted">Wholesale Discount</span>
+                        <strong className="text-success">
+                          {license.wholesale_discount_pct || 0}% OFF Retail
+                        </strong>
                       </div>
-                      <div className="dashboard-license-row">
-                        <span>Valid until</span>
+                      <div className="d-flex justify-content-between pb-2 border-bottom">
+                        <span className="text-muted">Valid Until</span>
                         <strong>{formatDate(license.end_date)}</strong>
                       </div>
-                      <div className="dashboard-license-row">
-                        <span>Total credits</span>
-                        <strong>{license.total_credits}</strong>
+                      <div className="d-flex justify-content-between">
+                        <span className="text-muted">Pending Unclaimed Links</span>
+                        <strong>{coupon_stats.pending_count || 0} (RM0)</strong>
                       </div>
                     </div>
                   </CCol>
                   <CCol md={7}>
-                    <div className="dashboard-credit-meter">
-                      <div className="d-flex justify-content-between align-items-end mb-2">
+                    <div className="p-3 rounded bg-light border">
+                      <div className="d-flex justify-content-between align-items-baseline mb-2">
                         <div>
-                          <span className="text-muted d-block" style={{ fontSize: '0.8125rem' }}>
-                            Credits remaining
-                          </span>
-                          <span className="dashboard-credit-big">
-                            {license.event_credits_remaining}
-                            <span className="dashboard-credit-of"> / {license.total_credits}</span>
-                          </span>
+                          <div className="small text-muted">Unbilled PAYG Balance</div>
+                          <div className="fs-3 fw-bold">{formatRm(payg.unbilled_balance_sen)}</div>
                         </div>
-                        <span className="text-muted" style={{ fontSize: '0.8125rem' }}>
-                          {creditUsage.toFixed(0)}% used
-                        </span>
+                        <div className="text-end small text-muted">
+                          Credit Cap: <strong>{formatRm(payg.credit_limit_sen)}</strong>
+                        </div>
                       </div>
-                      <CProgress value={creditUsage} className="dashboard-credit-progress mb-2" />
+                      <CProgress
+                        value={payg.credit_utilization_pct || 0}
+                        color={payg.credit_utilization_pct >= 85 ? 'danger' : 'primary'}
+                        className="mb-3"
+                      />
                       <div className="d-flex gap-2 flex-wrap">
                         <Link to="/license" className="btn btn-sm btn-outline-secondary">
-                          View license
+                          Ledger & Invoices
                         </Link>
                         <Link to="/coupons" className="btn btn-sm btn-primary">
                           <CIcon icon={cilTags} className="me-1" size="sm" />
-                          Issue coupon
+                          Open Coupon Studio
                         </Link>
                       </div>
                     </div>
@@ -302,18 +293,27 @@ const Dashboard = () => {
           </CCol>
 
           <CCol lg={4}>
-            <CCard className="h-100 dashboard-coupon-cta">
-              <CCardBody className="d-flex flex-column h-100">
-                <div className="dashboard-coupon-cta-icon mb-3">
-                  <CIcon icon={cilTags} size="xl" />
-                </div>
-                <h5 className="mb-2">Share a Studio link</h5>
-                <p className="text-muted flex-grow-1" style={{ fontSize: '0.875rem' }}>
-                  Issue a coupon and send your customer a ready-to-use link. They create their card
-                  in Studio — you stay in control of credits.
-                </p>
-                <CButton color="primary" className="w-100 mt-2" onClick={() => navigate('/coupons')}>
-                  Go to coupons
+            <CCard className="h-100">
+              <CCardBody className="d-flex flex-column">
+                <CBadge color="warning" className="align-self-start mb-2">
+                  How PAYG Works
+                </CBadge>
+                <h5 className="mb-2">Zero upfront risk for your business</h5>
+                <ol className="small text-muted ps-3 mb-3 flex-grow-1">
+                  <li className="mb-2">
+                    Pick any Plan (Invitation, Full Story, Majlis Complete) + Add-ons (QR, Seating,
+                    WhatsApp, Extra RSVPs).
+                  </li>
+                  <li className="mb-2">
+                    Share the Studio link with your couple — <strong>RM0 charged on creation</strong>.
+                  </li>
+                  <li>
+                    Only when your couple claims & publishes their card is your wholesale rate added
+                    to your PAYG ledger.
+                  </li>
+                </ol>
+                <CButton color="primary" className="w-100" onClick={() => navigate('/coupons')}>
+                  Build Client Voucher
                   <CIcon icon={cilArrowRight} className="ms-2" size="sm" />
                 </CButton>
               </CCardBody>
@@ -321,14 +321,13 @@ const Dashboard = () => {
           </CCol>
         </CRow>
 
-        {/* Charts Row */}
+        {/* Activity Chart */}
         {daily_chart_data && daily_chart_data.length > 0 && (
           <CRow className="mb-4 g-3">
             <CCol lg={12}>
-              <CCard className="h-100">
+              <CCard>
                 <CCardHeader>
-                  <strong>Activity overview</strong>
-                  <p className="text-muted mb-0">Events and wishes over time</p>
+                  <strong>30-Day Client Card & Guest RSVP Activity</strong>
                 </CCardHeader>
                 <CCardBody>
                   <CChartLine
@@ -341,23 +340,21 @@ const Dashboard = () => {
                       ),
                       datasets: [
                         {
-                          label: 'Events',
-                          backgroundColor: 'rgba(45, 27, 78, 0.08)',
-                          borderColor: '#2D1B4E',
-                          pointBackgroundColor: '#2D1B4E',
-                          pointBorderColor: '#fff',
+                          label: 'Cards Created',
+                          backgroundColor: 'rgba(58, 74, 51, 0.1)',
+                          borderColor: '#3A4A33',
+                          pointBackgroundColor: '#3A4A33',
                           data: daily_chart_data.map((d) => d.events),
-                          tension: 0.4,
+                          tension: 0.35,
                           fill: true,
                         },
                         {
-                          label: 'Wishes',
-                          backgroundColor: 'rgba(232, 160, 176, 0.15)',
-                          borderColor: '#E8A0B0',
-                          pointBackgroundColor: '#E8A0B0',
-                          pointBorderColor: '#fff',
+                          label: 'Guest RSVPs',
+                          backgroundColor: 'rgba(198, 168, 106, 0.18)',
+                          borderColor: '#C6A86A',
+                          pointBackgroundColor: '#C6A86A',
                           data: daily_chart_data.map((d) => d.wishes),
-                          tension: 0.4,
+                          tension: 0.35,
                           fill: true,
                         },
                       ],
@@ -367,7 +364,7 @@ const Dashboard = () => {
                       scales: { y: { beginAtZero: true } },
                       maintainAspectRatio: false,
                     }}
-                    style={{ height: '280px' }}
+                    style={{ height: '260px' }}
                   />
                 </CCardBody>
               </CCard>
@@ -375,44 +372,42 @@ const Dashboard = () => {
           </CRow>
         )}
 
-        {/* Upcoming Events */}
+        {/* Recent Client Cards */}
         <CCard>
-          <CCardHeader>
-            <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
-              <div>
-                <strong>Upcoming events</strong>
-                <p className="text-muted mb-0">Events scheduled in the coming days</p>
-              </div>
-              {(upcomingEvents?.length ?? 0) > 0 && (
-                <Link to="/events" className="btn btn-sm btn-outline-secondary">
-                  View all
-                  <CIcon icon={cilArrowRight} className="ms-1" size="sm" />
-                </Link>
-              )}
+          <CCardHeader className="d-flex justify-content-between align-items-center">
+            <div>
+              <strong>Recent Client Wedding Cards</strong>
+              <div className="small text-muted">Cards created under your partner account</div>
             </div>
+            <Link to="/events" className="btn btn-sm btn-outline-secondary">
+              View All Cards →
+            </Link>
           </CCardHeader>
           <CCardBody>
-            {upcomingEvents && upcomingEvents.length > 0 ? (
+            {upcomingEvents.length > 0 ? (
               <div className="table-responsive">
-                <CTable hover className="dashboard-events-table">
+                <CTable hover className="align-middle mb-0">
                   <CTableHead>
                     <CTableRow>
-                      <CTableHeaderCell>Event</CTableHeaderCell>
-                      <CTableHeaderCell>Schedule</CTableHeaderCell>
-                      <CTableHeaderCell>Date</CTableHeaderCell>
+                      <CTableHeaderCell>Couple / Event</CTableHeaderCell>
+                      <CTableHeaderCell>Main Ceremony</CTableHeaderCell>
+                      <CTableHeaderCell>Event Date</CTableHeaderCell>
+                      <CTableHeaderCell className="text-end">Manage</CTableHeaderCell>
                     </CTableRow>
                   </CTableHead>
                   <CTableBody>
-                    {upcomingEvents.map((event) => (
-                      <CTableRow key={event.id}>
-                        <CTableDataCell data-label="Event">
-                          <strong>{event.name}</strong>
-                        </CTableDataCell>
-                        <CTableDataCell data-label="Schedule">
-                          {event.latest_schedule_title}
-                        </CTableDataCell>
-                        <CTableDataCell data-label="Date">
-                          {formatDate(event.latest_schedule_date)}
+                    {upcomingEvents.map((ev) => (
+                      <CTableRow key={ev.id}>
+                        <CTableDataCell className="fw-semibold">{ev.name}</CTableDataCell>
+                        <CTableDataCell>{ev.latest_schedule_title || '—'}</CTableDataCell>
+                        <CTableDataCell>{formatDate(ev.latest_schedule_date)}</CTableDataCell>
+                        <CTableDataCell className="text-end">
+                          <Link
+                            to={`/merchant/${user?.merchantId}/events/${ev.id}`}
+                            className="btn btn-sm btn-light"
+                          >
+                            Open Card
+                          </Link>
                         </CTableDataCell>
                       </CTableRow>
                     ))}
@@ -420,18 +415,8 @@ const Dashboard = () => {
                 </CTable>
               </div>
             ) : (
-              <div className="dashboard-empty-events">
-                <CIcon icon={cilCalendar} size="3xl" className="text-muted mb-3" />
-                <h5>No upcoming events</h5>
-                <p className="text-muted mb-3">
-                  Create your first wedding card or issue a coupon for a customer.
-                </p>
-                <div className="d-flex gap-2 justify-content-center flex-wrap">
-                  <CButton color="primary" onClick={() => navigate('/coupons')}>
-                    <CIcon icon={cilTags} className="me-1" />
-                    Issue coupon
-                  </CButton>
-                </div>
+              <div className="text-center py-4 text-muted">
+                No client cards created yet. Share your first Studio voucher link to get started!
               </div>
             )}
           </CCardBody>

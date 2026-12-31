@@ -11,25 +11,25 @@ import {
 const _nav = [
   {
     component: CNavItem,
-    name: 'Dashboard',
+    name: 'Partner Overview',
     to: '/dashboard',
     icon: <CIcon icon={cilSpeedometer} customClassName="nav-icon" />,
   },
   {
     component: CNavItem,
-    name: 'License',
-    to: '/license',
-    icon: <CIcon icon={cilCreditCard} customClassName="nav-icon" />,
-  },
-  {
-    component: CNavItem,
-    name: 'Coupons',
+    name: 'Coupon Studio',
     to: '/coupons',
     icon: <CIcon icon={cilTags} customClassName="nav-icon" />,
   },
   {
     component: CNavItem,
-    name: 'Events',
+    name: 'License & PAYG Billing',
+    to: '/license',
+    icon: <CIcon icon={cilCreditCard} customClassName="nav-icon" />,
+  },
+  {
+    component: CNavItem,
+    name: 'Client Cards',
     to: '/events',
     icon: <CIcon icon={cilCalendar} customClassName="nav-icon" />,
   },

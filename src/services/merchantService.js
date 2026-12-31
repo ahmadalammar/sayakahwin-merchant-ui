@@ -1,48 +1,30 @@
 import api from './api'
 import authService from './auth'
 
+const getMerchantId = () => {
+  const user = authService.getCurrentUser()
+  return user?.merchantId || null
+}
+
 const getSubscription = async () => {
-  const user = authService.getCurrentUser()
-  if (!user || !user.merchantId) {
-    return null
-  }
-  const { merchantId } = user
+  const merchantId = getMerchantId()
+  if (!merchantId) return null
   const response = await api.get(`/merchant/${merchantId}/subscription`)
   return response.data
 }
 
-const getLicense = async () => {
-  const user = authService.getCurrentUser()
-  if (!user || !user.merchantId) {
-    return null
-  }
-  const { merchantId } = user
-  const response = await api.get(`/merchant/${merchantId}/subscription`)
-  return response.data
-}
+const getLicense = async () => getSubscription()
 
-const getTransactionHistory = async () => {
-  const user = authService.getCurrentUser()
-  if (!user || !user.merchantId) {
-    return { data: [], pagination: { page: 1, limit: 10, total: 0, totalPages: 0 } }
-  }
-  const { merchantId } = user
-  try {
-    const response = await api.get(`/merchant/${merchantId}/transactions`)
-    return response.data
-  } catch (error) {
-    // If transactions endpoint doesn't exist, return empty array
-    console.warn('Transactions endpoint not available:', error.message)
-    return { data: [], pagination: { page: 1, limit: 10, total: 0, totalPages: 0 } }
-  }
+const getPaygCatalog = async () => {
+  const merchantId = getMerchantId()
+  if (!merchantId) return null
+  const response = await api.get(`/merchant/${merchantId}/payg-catalog`)
+  return response.data
 }
 
 const getDashboardData = async () => {
-  const user = authService.getCurrentUser()
-  if (!user || !user.merchantId) {
-    return null
-  }
-  const { merchantId } = user
+  const merchantId = getMerchantId()
+  if (!merchantId) return null
   const response = await api.get(`/merchant/${merchantId}/dashboard`)
   return response.data
 }
@@ -50,7 +32,6 @@ const getDashboardData = async () => {
 const extractCouponsFromSubscription = (sub) => {
   if (!sub) return []
   if (Array.isArray(sub.coupons)) return sub.coupons
-  if (Array.isArray(sub.coupon)) return sub.coupon
   if (Array.isArray(sub.history)) {
     return sub.history.filter(
       (h) => h && (h.transaction_type === 'coupon' || h.coupon_value),
@@ -60,26 +41,22 @@ const extractCouponsFromSubscription = (sub) => {
 }
 
 const getCoupons = async () => {
-  const user = authService.getCurrentUser()
-  if (!user || !user.merchantId) {
-    return []
-  }
-  const { merchantId } = user
-  const response = await api.get(`/merchant/${merchantId}/subscription`)
-  return extractCouponsFromSubscription(response.data)
+  const sub = await getSubscription()
+  return extractCouponsFromSubscription(sub)
 }
 
 const issueCoupon = async ({
+  skus = ['full_story'],
+  customer_label = '',
   amount = 1,
   enable_rsvp = true,
   enable_bundle_standard = true,
 } = {}) => {
-  const user = authService.getCurrentUser()
-  if (!user || !user.merchantId) {
-    throw new Error('Not authenticated')
-  }
-  const { merchantId } = user
+  const merchantId = getMerchantId()
+  if (!merchantId) throw new Error('Not authenticated')
   const response = await api.post(`/merchant/${merchantId}/subscription/coupon`, {
+    skus,
+    customer_label,
     amount,
     enable_rsvp,
     enable_bundle_standard,
@@ -87,16 +64,44 @@ const issueCoupon = async ({
   return response.data
 }
 
-/** @deprecated Use issueCoupon */
+const revokeCoupon = async (couponId) => {
+  const merchantId = getMerchantId()
+  if (!merchantId) throw new Error('Not authenticated')
+  const response = await api.post(`/merchant/${merchantId}/coupons/${couponId}/revoke`)
+  return response.data
+}
+
+const startPaygSettlement = async ({ return_to, email } = {}) => {
+  const merchantId = getMerchantId()
+  if (!merchantId) throw new Error('Not authenticated')
+  const response = await api.post(`/merchant/${merchantId}/billing/pay`, {
+    return_to: return_to || window.location.origin,
+    email,
+  })
+  return response.data
+}
+
+const getInvoiceStatus = async (invoiceId, { sync = true } = {}) => {
+  const merchantId = getMerchantId()
+  if (!merchantId) throw new Error('Not authenticated')
+  const response = await api.get(`/merchant/${merchantId}/billing/invoices/${invoiceId}`, {
+    params: sync ? { sync: '1' } : {},
+  })
+  return response.data
+}
+
 const createCoupon = async (amount = 1) => issueCoupon({ amount })
 
 const merchantService = {
   getSubscription,
   getLicense,
-  getTransactionHistory,
+  getPaygCatalog,
   getDashboardData,
   getCoupons,
   issueCoupon,
+  revokeCoupon,
+  startPaygSettlement,
+  getInvoiceStatus,
   createCoupon,
   extractCouponsFromSubscription,
 }

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
+import { useLocation } from 'react-router-dom'
 import {
   CCard,
   CCardBody,
@@ -16,34 +17,26 @@ import {
   CBadge,
   CProgress,
   CContainer,
-  CFormSelect,
-  CPagination,
-  CPaginationItem,
+  CButton,
+  CNav,
+  CNavItem,
+  CNavLink,
 } from '@coreui/react'
 import CIcon from '@coreui/icons-react'
-import { cilCreditCard, cilCalendar, cilHistory } from '@coreui/icons'
+import { cilCreditCard, cilCalendar, cilCheckCircle, cilBolt } from '@coreui/icons'
 import merchantService from '../../services/merchantService'
-import authService from '../../services/auth'
 import PageTitle from '../../components/PageTitle'
-import {
-  reservedCredits,
-  effectiveAvailableCredits,
-  pendingCoupons,
-} from '../../utils/subscriptionCredits'
+import { formatRm } from '../../components/coupon/CouponLinkModal'
 
-// Parse "YYYY-MM-DD HH:mm:ss" (treated as UTC) into a Date safely across browsers
 const parseApiDate = (value) => {
   if (!value) return null
   if (value instanceof Date) return value
   const str = String(value).trim()
-  // Already ISO-ish (has T)
   if (str.includes('T')) {
     const d = new Date(str)
     return isNaN(d.getTime()) ? null : d
   }
-  // Convert "YYYY-MM-DD HH:mm:ss" to ISO UTC
-  const iso = str.replace(' ', 'T') + 'Z'
-  const d = new Date(iso)
+  const d = new Date(`${str.replace(' ', 'T')}Z`)
   return isNaN(d.getTime()) ? null : d
 }
 
@@ -70,116 +63,99 @@ const formatDateTime = (value) => {
   })
 }
 
-const formatTransactionType = (type) => {
-  if (!type) return 'Unknown'
-  return type
-    .split('_')
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(' ')
-}
-
 const License = () => {
+  const location = useLocation()
   const [licenseData, setLicenseData] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const [error, setError] = useState('')
+  const [paymentBanner, setPaymentBanner] = useState(null)
+  const [payingBusy, setPayingBusy] = useState(false)
+  const [activeTab, setActiveTab] = useState('ledger')
 
-  // Filters and pagination
-  const [typeFilter, setTypeFilter] = useState('')
-  const [currentPage, setCurrentPage] = useState(1)
-  const itemsPerPage = 10
-
-  useEffect(() => {
-    const fetchData = async () => {
-      const user = authService.getCurrentUser()
-      if (!user || !user.merchantId) {
-        setLoading(false)
-        return
-      }
-
-      try {
-        const license = await merchantService.getLicense()
-        if (license) {
-          setLicenseData(license)
-        }
-      } catch (err) {
-        setError(err.message)
-      } finally {
-        setLoading(false)
-      }
+  const loadAccount = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const data = await merchantService.getLicense()
+      setLicenseData(data)
+    } catch (err) {
+      setError(err.response?.data?.error || err.message || 'Could not load license details.')
+    } finally {
+      setLoading(false)
     }
-
-    fetchData()
   }, [])
 
-  const transactions = useMemo(() => {
-    if (!licenseData || !Array.isArray(licenseData.history)) return []
-    return [...licenseData.history].sort((a, b) => {
-      const da = parseApiDate(a.createdAt)?.getTime() ?? 0
-      const db = parseApiDate(b.createdAt)?.getTime() ?? 0
-      return db - da
-    })
-  }, [licenseData])
+  useEffect(() => {
+    loadAccount()
+  }, [loadAccount])
 
-  const creditStats = useMemo(() => {
-    const remaining = Number(licenseData?.event_credits_remaining ?? 0)
-    const reserved = reservedCredits(licenseData?.history)
-    const effective = effectiveAvailableCredits(licenseData)
-    const pendingCount = pendingCoupons(licenseData?.history ?? []).length
-    // Credits consumed when cards are created (deductions), not when coupons are issued
-    const used = transactions
-      .filter((t) => t.transaction_type === 'deduction')
-      .reduce((sum, t) => sum + Number(t.amount || 0), 0)
-    const total = used + remaining + reserved
-    const pct = total > 0 ? Math.min(100, (used / total) * 100) : 0
-    return {
-      totalCredits: total,
-      usedCredits: used,
-      creditUsagePct: pct,
-      reserved,
-      effective,
-      pendingCount,
+  // Check if returning from Billplz settlement (?invoice=...)
+  useEffect(() => {
+    const params = new URLSearchParams(location.search || '')
+    const invoiceId = params.get('invoice')
+    if (!invoiceId) return
+
+    let cancelled = false
+    merchantService
+      .getInvoiceStatus(invoiceId, { sync: true })
+      .then((res) => {
+        if (cancelled) return
+        const inv = res?.invoice
+        if (inv?.status === 'paid') {
+          setPaymentBanner({
+            color: 'success',
+            text: `Payment confirmed for ${inv.invoice_number} (${formatRm(inv.paid_amount_sen || inv.amount_sen)}). Your Pay-As-You-Go balance has been updated!`,
+          })
+          loadAccount()
+        } else if (inv?.status === 'review') {
+          setPaymentBanner({
+            color: 'warning',
+            text: `Invoice ${inv.invoice_number} is under payment review. Please contact SayaKahwin support if needed.`,
+          })
+        } else {
+          setPaymentBanner({
+            color: 'info',
+            text: `Invoice ${inv?.invoice_number || ''} is still awaiting FPX confirmation.`,
+          })
+        }
+      })
+      .catch(() => {})
+
+    return () => {
+      cancelled = true
     }
-  }, [licenseData, transactions])
+  }, [location.search, loadAccount])
 
-  const daysRemaining = useMemo(() => {
-    const end = parseApiDate(licenseData?.end_date)
-    if (!end) return 0
-    return Math.max(0, Math.ceil((end.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
-  }, [licenseData])
-
-  const filteredTransactions = useMemo(() => {
-    if (!typeFilter) return transactions
-    return transactions.filter((t) => t.transaction_type === typeFilter)
-  }, [transactions, typeFilter])
-
-  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / itemsPerPage))
-  const safePage = Math.min(currentPage, totalPages)
-  const paginatedTransactions = filteredTransactions.slice(
-    (safePage - 1) * itemsPerPage,
-    safePage * itemsPerPage
-  )
+  const handlePayBalance = async () => {
+    setPayingBusy(true)
+    setError('')
+    try {
+      const res = await merchantService.startPaygSettlement({
+        return_to: window.location.origin,
+      })
+      if (res?.bill_url) {
+        window.location.assign(res.bill_url)
+        return
+      }
+    } catch (err) {
+      setError(
+        err.response?.data?.error ||
+          err.message ||
+          'Could not initiate FPX settlement. Contact SayaKahwin Admin for bank transfer invoice.',
+      )
+    } finally {
+      setPayingBusy(false)
+    }
+  }
 
   if (loading) {
     return (
       <>
-        <PageTitle title="License" description="View your subscription and transaction history" />
+        <PageTitle title="License & PAYG Billing" description="View your B2B license, wholesale rate, and PAYG ledger" />
         <div className="loading-container">
           <CSpinner />
-          <p>Loading license data...</p>
+          <p>Loading B2B License & PAYG Billing...</p>
         </div>
-      </>
-    )
-  }
-
-  if (error) {
-    return (
-      <>
-        <PageTitle title="License" description="View your subscription and transaction history" />
-        <CContainer fluid>
-          <CAlert color="danger">
-            <strong>Error:</strong> {error}
-          </CAlert>
-        </CContainer>
       </>
     )
   }
@@ -187,305 +163,383 @@ const License = () => {
   if (!licenseData) {
     return (
       <>
-        <PageTitle title="License" description="View your subscription and transaction history" />
+        <PageTitle title="License & PAYG Billing" description="View your B2B license, wholesale rate, and PAYG ledger" />
         <CContainer fluid>
-          <CAlert color="info">No license data available.</CAlert>
+          <CAlert color="warning">
+            {error || 'No B2B license assigned yet. Please contact SayaKahwin Admin to activate your 15-day Partner Trial.'}
+          </CAlert>
         </CContainer>
       </>
     )
   }
 
-  const getTypeBadge = (type) => {
-    const label = formatTransactionType(type)
-    switch (type) {
-      case 'initial':
-        return <CBadge color="info">{label}</CBadge>
-      case 'refill':
-      case 'top_up':
-      case 'topup':
-      case 'addon':
-        return <CBadge color="success">{label}</CBadge>
-      case 'deduction':
-        return <CBadge color="warning">{label}</CBadge>
-      case 'refund':
-        return <CBadge color="primary">{label}</CBadge>
-      case 'coupon':
-        return <CBadge color="dark">{label}</CBadge>
-      default:
-        return <CBadge color="secondary">{label}</CBadge>
-    }
-  }
-
-  const renderAmount = (transaction) => {
-    const amount = Number(transaction.amount || 0)
-    if (transaction.transaction_type === 'coupon') {
-      return (
-        <span className="text-muted" style={{ fontSize: '0.875rem' }}>
-          {amount} credit{amount === 1 ? '' : 's'} on use
-        </span>
-      )
-    }
-    if (transaction.transaction_type === 'deduction') {
-      return (
-        <strong style={{ color: 'var(--sk-danger, #dc3545)' }}>
-          −{amount} {amount === 1 ? 'credit' : 'credits'}
-        </strong>
-      )
-    }
-    return (
-      <strong style={{ color: 'var(--sk-success, #198754)' }}>
-        +{amount} {amount === 1 ? 'credit' : 'credits'}
-      </strong>
-    )
-  }
-
-  const renderDescription = (transaction) => {
-    switch (transaction.transaction_type) {
-      case 'initial':
-        return 'Initial credit allocation'
-      case 'addon':
-        return 'Add-on credits'
-      case 'refill':
-      case 'top_up':
-      case 'topup':
-        return 'Credit top-up'
-      case 'refund':
-        return 'Credit refund'
-      case 'deduction':
-        return transaction.related_event_id ? 'Event creation' : 'Credit deduction'
-      case 'coupon':
-        return transaction.coupon_value ? (
-          <span>
-            Coupon generated:{' '}
-            <code
-              style={{
-                fontWeight: 600,
-                color: 'var(--sk-purple, #6f42c1)',
-              }}
-            >
-              {transaction.coupon_value}
-            </code>
-          </span>
-        ) : (
-          'Coupon generated'
-        )
-      default:
-        return formatTransactionType(transaction.transaction_type)
-    }
-  }
+  const payg = licenseData.payg || {}
+  const ledger = licenseData.ledger || []
+  const invoices = licenseData.invoices || []
+  const licensePlans = licenseData.license_plans || []
+  const endDate = parseApiDate(licenseData.end_date)
+  const daysRemaining = endDate
+    ? Math.max(0, Math.ceil((endDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
+    : 0
+  const unbilledSen = Number(payg.unbilled_balance_sen || 0)
 
   return (
     <>
-      <PageTitle title="License" description="View your subscription and transaction history" />
+      <PageTitle title="License & PAYG Billing" description="View your B2B license, wholesale rate, and PAYG ledger" />
       <CContainer fluid>
-        {/* Stats Overview */}
-        <CRow className="mb-4">
-          <CCol md={3}>
+        {paymentBanner && (
+          <CAlert
+            color={paymentBanner.color}
+            dismissible
+            onClose={() => setPaymentBanner(null)}
+            className="mb-4"
+          >
+            <CIcon icon={cilCheckCircle} className="me-2" />
+            {paymentBanner.text}
+          </CAlert>
+        )}
+
+        {error && (
+          <CAlert color="danger" dismissible onClose={() => setError('')} className="mb-4">
+            {error}
+          </CAlert>
+        )}
+
+        {/* Top KPI Cards */}
+        <CRow className="g-3 mb-4">
+          <CCol sm={6} lg={3}>
             <CCard className="h-100">
               <CCardBody className="stat-card">
                 <div className="stat-icon">
                   <CIcon icon={cilCreditCard} />
                 </div>
-                <div className="stat-value">{licenseData.event_credits_remaining}</div>
-                <div className="stat-label">Available Credits</div>
+                <div className="stat-value">{formatRm(unbilledSen)}</div>
+                <div className="stat-label">Unbilled PAYG Balance</div>
+                <div className="small text-muted mt-1">
+                  of {formatRm(payg.credit_limit_sen)} credit cap
+                </div>
               </CCardBody>
             </CCard>
           </CCol>
-          <CCol md={3}>
+          <CCol sm={6} lg={3}>
             <CCard className="h-100">
               <CCardBody className="stat-card">
                 <div className="stat-icon">
-                  <CIcon icon={cilHistory} />
+                  <CIcon icon={cilBolt} />
                 </div>
-                <div className="stat-value">{creditStats.reserved}</div>
-                <div className="stat-label">Reserved (Pending Coupons)</div>
+                <div className="stat-value">{licenseData.wholesale_discount_pct || 0}% OFF</div>
+                <div className="stat-label">Partner Wholesale Margin</div>
+                <div className="small text-muted mt-1">Applied to all plans & add-ons</div>
               </CCardBody>
             </CCard>
           </CCol>
-          <CCol md={3}>
+          <CCol sm={6} lg={3}>
             <CCard className="h-100">
               <CCardBody className="stat-card">
                 <div className="stat-icon">
-                  <CIcon icon={cilCalendar} />
+                  <CIcon icon={cilCheckCircle} />
                 </div>
-                <div className="stat-value">{creditStats.pendingCount}</div>
-                <div className="stat-label">Pending Coupons</div>
+                <div className="stat-value">{payg.total_claims_billed || 0}</div>
+                <div className="stat-label">Claimed Client Cards</div>
+                <div className="small text-muted mt-1">
+                  {formatRm(payg.total_paid_sen)} settled to date
+                </div>
               </CCardBody>
             </CCard>
           </CCol>
-          <CCol md={3}>
+          <CCol sm={6} lg={3}>
             <CCard className="h-100">
               <CCardBody className="stat-card">
                 <div className="stat-icon">
                   <CIcon icon={cilCalendar} />
                 </div>
                 <div className="stat-value">{daysRemaining}</div>
-                <div className="stat-label">Days Remaining</div>
+                <div className="stat-label">License Days Remaining</div>
+                <div className="small text-muted mt-1">Until {formatDate(licenseData.end_date)}</div>
               </CCardBody>
             </CCard>
           </CCol>
         </CRow>
 
-        {/* License Details */}
-        <CRow className="mb-4">
-          <CCol xs={12}>
-            <CCard className="card-primary">
-              <CCardHeader>
-                <div className="d-flex justify-content-between align-items-center">
-                  <div>
-                    <strong>Subscription Details</strong>
-                    <p className="text-muted mb-0">Your current package information</p>
-                  </div>
-                  <CBadge className="badge-navy px-3 py-2">{licenseData.package_name}</CBadge>
+        {/* Active License + Pay Balance Row */}
+        <CRow className="g-4 mb-4">
+          <CCol lg={7}>
+            <CCard className="h-100">
+              <CCardHeader className="d-flex justify-content-between align-items-center">
+                <div>
+                  <strong>Active B2B Partner License</strong>
+                  <div className="small text-muted">Portal validity & wholesale rate entitlement</div>
                 </div>
+                <CBadge color={licenseData.is_active ? 'success' : 'danger'} className="px-3 py-2">
+                  {licenseData.is_active ? 'Active License' : 'Expired / Inactive'}
+                </CBadge>
               </CCardHeader>
               <CCardBody>
-                <CRow>
-                  <CCol md={6}>
-                    <div className="d-flex flex-column gap-3">
-                      <div className="d-flex justify-content-between pb-2 border-bottom">
-                        <span className="text-muted">Package Name</span>
-                        <strong>{licenseData.package_name}</strong>
-                      </div>
-                      <div className="d-flex justify-content-between pb-2 border-bottom">
-                        <span className="text-muted">Start Date</span>
-                        <strong>{formatDate(licenseData.start_date)}</strong>
-                      </div>
-                      <div className="d-flex justify-content-between pb-2 border-bottom">
-                        <span className="text-muted">End Date</span>
-                        <strong>{formatDate(licenseData.end_date)}</strong>
-                      </div>
-                      <div className="d-flex justify-content-between pb-2 border-bottom">
-                        <span className="text-muted">Effective Available</span>
-                        <strong>{creditStats.effective}</strong>
-                      </div>
-                      <div className="d-flex justify-content-between">
-                        <span className="text-muted">Total Credits</span>
-                        <strong>{creditStats.totalCredits}</strong>
-                      </div>
-                    </div>
-                  </CCol>
-                  <CCol md={6}>
-                    <div className="mt-3 mt-md-0">
-                      <h6 className="text-muted mb-3">Credit Usage</h6>
-                      <div className="d-flex justify-content-between mb-2">
-                        <span>Used</span>
-                        <strong>{creditStats.usedCredits}</strong>
-                      </div>
-                      <CProgress value={creditStats.creditUsagePct} className="mb-3" />
-                      <div
-                        className="d-flex justify-content-between text-muted"
-                        style={{ fontSize: '0.875rem' }}
-                      >
-                        <span>{creditStats.creditUsagePct.toFixed(0)}% used</span>
-                        <span>{licenseData.event_credits_remaining} available</span>
-                      </div>
-                    </div>
-                  </CCol>
-                </CRow>
+                <div className="d-flex flex-column gap-3">
+                  <div className="d-flex justify-content-between pb-2 border-bottom">
+                    <span className="text-muted">License Plan</span>
+                    <strong>{licenseData.package_name}</strong>
+                  </div>
+                  <div className="d-flex justify-content-between pb-2 border-bottom">
+                    <span className="text-muted">Billing Model</span>
+                    <strong>Pay-As-You-Go (Billed Only on Claim)</strong>
+                  </div>
+                  <div className="d-flex justify-content-between pb-2 border-bottom">
+                    <span className="text-muted">Wholesale Partner Discount</span>
+                    <strong className="text-success">
+                      {licenseData.wholesale_discount_pct || 0}% OFF Retail Catalog
+                    </strong>
+                  </div>
+                  <div className="d-flex justify-content-between">
+                    <span className="text-muted">License Period</span>
+                    <strong>
+                      {formatDate(licenseData.start_date)} – {formatDate(licenseData.end_date)}
+                    </strong>
+                  </div>
+                </div>
+              </CCardBody>
+            </CCard>
+          </CCol>
+
+          <CCol lg={5}>
+            <CCard className="h-100">
+              <CCardHeader>
+                <strong>Pay-As-You-Go Settlement</strong>
+                <div className="small text-muted">Settle claimed card charges anytime via FPX</div>
+              </CCardHeader>
+              <CCardBody className="d-flex flex-column justify-content-between">
+                <div>
+                  <div className="d-flex justify-content-between align-items-baseline mb-2">
+                    <span className="text-muted small">Current Unbilled Balance</span>
+                    <span className="fs-2 fw-bold">{formatRm(unbilledSen)}</span>
+                  </div>
+                  <CProgress
+                    value={payg.credit_utilization_pct || 0}
+                    color={payg.credit_utilization_pct >= 85 ? 'danger' : 'primary'}
+                    className="mb-2"
+                  />
+                  <div className="d-flex justify-content-between small text-muted mb-3">
+                    <span>Available Credit Line: {formatRm(payg.available_credit_sen)}</span>
+                    <span>Cap: {formatRm(payg.credit_limit_sen)}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <CButton
+                    color="primary"
+                    size="lg"
+                    className="w-100"
+                    disabled={unbilledSen < 100 || payingBusy}
+                    onClick={handlePayBalance}
+                  >
+                    {payingBusy ? (
+                      <>
+                        <CSpinner size="sm" className="me-2" />
+                        Opening Billplz FPX...
+                      </>
+                    ) : unbilledSen <= 0 ? (
+                      'All Settled — RM0.00 Due'
+                    ) : (
+                      `Pay ${formatRm(unbilledSen)} via FPX / Billplz`
+                    )}
+                  </CButton>
+                  <div className="small text-muted text-center mt-2">
+                    Pending unclaimed coupons are RM0 and never included until claimed by couples.
+                  </div>
+                </div>
               </CCardBody>
             </CCard>
           </CCol>
         </CRow>
 
-        {/* Transaction History */}
+        {/* B2B License Tiers Overview */}
+        {licensePlans.length > 0 && (
+          <CCard className="mb-4">
+            <CCardHeader>
+              <strong>B2B Partner License Tiers</strong>
+              <div className="small text-muted">
+                Upgrade your partner tier with SayaKahwin Admin to unlock higher wholesale margins & credit caps
+              </div>
+            </CCardHeader>
+            <CCardBody>
+              <CRow className="g-3">
+                {licensePlans.map((plan) => {
+                  const isCurrent = plan.id === licenseData.package_id
+                  return (
+                    <CCol sm={6} lg={3} key={plan.id}>
+                      <div className={`payg-license-tier-card ${isCurrent ? 'is-current' : ''}`}>
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <CBadge color={isCurrent ? 'success' : 'secondary'}>
+                            {isCurrent ? 'Current Plan' : plan.badge || `${plan.duration_in_days}d`}
+                          </CBadge>
+                          <span className="small text-muted">{plan.duration_in_days} days</span>
+                        </div>
+                        <h6 className="mb-1">{plan.name}</h6>
+                        <div className="fs-5 fw-bold mb-2">
+                          {Number(plan.total_price) === 0 ? 'FREE' : `RM${Number(plan.total_price).toFixed(2)}`}
+                        </div>
+                        <div className="small text-success fw-semibold mb-1">
+                          ✓ {plan.wholesale_discount_pct}% Wholesale Margin
+                        </div>
+                        <div className="small text-muted">
+                          ✓ {formatRm(plan.credit_limit_sen)} PAYG Credit Line
+                        </div>
+                      </div>
+                    </CCol>
+                  )
+                })}
+              </CRow>
+            </CCardBody>
+          </CCard>
+        )}
+
+        {/* Ledger & Invoices Tabs */}
         <CCard>
           <CCardHeader>
-            <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
-              <div>
-                <strong>Transaction History</strong>
-                <p className="text-muted mb-0">Your credit transaction history</p>
-              </div>
-              <CFormSelect
-                size="sm"
-                value={typeFilter}
-                onChange={(e) => {
-                  setTypeFilter(e.target.value)
-                  setCurrentPage(1)
-                }}
-                style={{ width: 'auto', minWidth: '160px' }}
-              >
-                <option value="">All Transactions</option>
-                <option value="initial">Initial</option>
-                <option value="addon">Add-on</option>
-                <option value="deduction">Deduction</option>
-                <option value="coupon">Coupon</option>
-                <option value="refill">Refill</option>
-                <option value="refund">Refund</option>
-              </CFormSelect>
-            </div>
+            <CNav variant="tabs" className="card-header-tabs">
+              <CNavItem>
+                <CNavLink
+                  active={activeTab === 'ledger'}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => setActiveTab('ledger')}
+                >
+                  PAYG Charge & Payment Ledger ({ledger.length})
+                </CNavLink>
+              </CNavItem>
+              <CNavItem>
+                <CNavLink
+                  active={activeTab === 'invoices'}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => setActiveTab('invoices')}
+                >
+                  Settlement Invoices ({invoices.length})
+                </CNavLink>
+              </CNavItem>
+            </CNav>
           </CCardHeader>
           <CCardBody>
-            {paginatedTransactions.length > 0 ? (
-              <>
-                <div className="table-responsive">
-                  <CTable hover>
-                    <CTableHead>
+            {activeTab === 'ledger' && (
+              <div className="table-responsive">
+                <CTable hover className="align-middle mb-0">
+                  <CTableHead>
+                    <CTableRow>
+                      <CTableHeaderCell>Date & Time</CTableHeaderCell>
+                      <CTableHeaderCell>Event</CTableHeaderCell>
+                      <CTableHeaderCell>Description</CTableHeaderCell>
+                      <CTableHeaderCell className="text-end">Retail Value</CTableHeaderCell>
+                      <CTableHeaderCell className="text-end">Amount</CTableHeaderCell>
+                    </CTableRow>
+                  </CTableHead>
+                  <CTableBody>
+                    {ledger.length === 0 ? (
                       <CTableRow>
-                        <CTableHeaderCell>Date</CTableHeaderCell>
-                        <CTableHeaderCell>Description</CTableHeaderCell>
-                        <CTableHeaderCell>Type</CTableHeaderCell>
-                        <CTableHeaderCell className="text-end">Amount</CTableHeaderCell>
+                        <CTableDataCell colSpan={5} className="text-center text-muted py-5">
+                          No Pay-As-You-Go charges yet. Generate a voucher in Coupon Studio — you are
+                          only billed when your client claims their card!
+                        </CTableDataCell>
                       </CTableRow>
-                    </CTableHead>
-                    <CTableBody>
-                      {paginatedTransactions.map((transaction) => (
-                        <CTableRow key={transaction.id}>
-                          <CTableDataCell data-label="Date">
-                            {formatDateTime(transaction.createdAt)}
+                    ) : (
+                      ledger.map((entry) => (
+                        <CTableRow key={entry.id}>
+                          <CTableDataCell className="small text-muted">
+                            {formatDateTime(entry.created_at)}
                           </CTableDataCell>
-                          <CTableDataCell data-label="Description">
-                            {renderDescription(transaction)}
+                          <CTableDataCell>
+                            <CBadge color={entry.direction === 'debit' ? 'warning' : 'success'}>
+                              {entry.direction === 'debit' ? 'Claim Charge' : 'Payment / Credit'}
+                            </CBadge>
                           </CTableDataCell>
-                          <CTableDataCell data-label="Type">
-                            {getTypeBadge(transaction.transaction_type)}
+                          <CTableDataCell>
+                            <div>{entry.description}</div>
+                            {entry.event_name && (
+                              <div className="small text-muted">Couple Card: {entry.event_name}</div>
+                            )}
                           </CTableDataCell>
-                          <CTableDataCell data-label="Amount" className="text-end">
-                            {renderAmount(transaction)}
+                          <CTableDataCell className="text-end text-muted">
+                            {entry.retail_amount_sen != null ? formatRm(entry.retail_amount_sen) : '—'}
+                          </CTableDataCell>
+                          <CTableDataCell
+                            className={`text-end fw-bold ${
+                              entry.direction === 'debit' ? 'text-danger' : 'text-success'
+                            }`}
+                          >
+                            {entry.direction === 'debit' ? '+' : '−'}
+                            {formatRm(entry.amount_sen)}
                           </CTableDataCell>
                         </CTableRow>
-                      ))}
-                    </CTableBody>
-                  </CTable>
-                </div>
+                      ))
+                    )}
+                  </CTableBody>
+                </CTable>
+              </div>
+            )}
 
-                {totalPages > 1 && (
-                  <div className="d-flex justify-content-between align-items-center flex-wrap gap-3 mt-3 pt-3 border-top">
-                    <span className="text-muted" style={{ fontSize: '0.875rem' }}>
-                      Showing {(safePage - 1) * itemsPerPage + 1} to{' '}
-                      {Math.min(safePage * itemsPerPage, filteredTransactions.length)} of{' '}
-                      {filteredTransactions.length}
-                    </span>
-                    <CPagination aria-label="Transaction pagination">
-                      <CPaginationItem
-                        disabled={safePage === 1}
-                        onClick={() => setCurrentPage(safePage - 1)}
-                      >
-                        Previous
-                      </CPaginationItem>
-                      {Array.from({ length: totalPages }, (_, i) => (
-                        <CPaginationItem
-                          key={i + 1}
-                          active={safePage === i + 1}
-                          onClick={() => setCurrentPage(i + 1)}
-                        >
-                          {i + 1}
-                        </CPaginationItem>
-                      ))}
-                      <CPaginationItem
-                        disabled={safePage === totalPages}
-                        onClick={() => setCurrentPage(safePage + 1)}
-                      >
-                        Next
-                      </CPaginationItem>
-                    </CPagination>
-                  </div>
-                )}
-              </>
-            ) : (
-              <CAlert color="info" className="mb-0">
-                No transactions found.
-              </CAlert>
+            {activeTab === 'invoices' && (
+              <div className="table-responsive">
+                <CTable hover className="align-middle mb-0">
+                  <CTableHead>
+                    <CTableRow>
+                      <CTableHeaderCell>Invoice #</CTableHeaderCell>
+                      <CTableHeaderCell>Date</CTableHeaderCell>
+                      <CTableHeaderCell>Status</CTableHeaderCell>
+                      <CTableHeaderCell className="text-end">Amount</CTableHeaderCell>
+                      <CTableHeaderCell className="text-end">Action</CTableHeaderCell>
+                    </CTableRow>
+                  </CTableHead>
+                  <CTableBody>
+                    {invoices.length === 0 ? (
+                      <CTableRow>
+                        <CTableDataCell colSpan={5} className="text-center text-muted py-5">
+                          No settlement invoices yet.
+                        </CTableDataCell>
+                      </CTableRow>
+                    ) : (
+                      invoices.map((inv) => (
+                        <CTableRow key={inv.id}>
+                          <CTableDataCell className="fw-semibold">
+                            {inv.invoice_number}
+                          </CTableDataCell>
+                          <CTableDataCell className="small text-muted">
+                            {formatDateTime(inv.created_at)}
+                          </CTableDataCell>
+                          <CTableDataCell>
+                            <CBadge
+                              color={
+                                inv.status === 'paid'
+                                  ? 'success'
+                                  : inv.status === 'void'
+                                    ? 'secondary'
+                                    : 'warning'
+                              }
+                            >
+                              {inv.status}
+                            </CBadge>
+                          </CTableDataCell>
+                          <CTableDataCell className="text-end fw-bold">
+                            {formatRm(inv.amount_sen)}
+                          </CTableDataCell>
+                          <CTableDataCell className="text-end">
+                            {inv.status === 'pending' && inv.bill_url ? (
+                              <a
+                                href={inv.bill_url}
+                                className="btn btn-sm btn-primary"
+                              >
+                                Complete FPX Payment
+                              </a>
+                            ) : inv.paid_at ? (
+                              <span className="small text-success">
+                                Paid {formatDateTime(inv.paid_at)}
+                              </span>
+                            ) : (
+                              <span className="text-muted small">—</span>
+                            )}
+                          </CTableDataCell>
+                        </CTableRow>
+                      ))
+                    )}
+                  </CTableBody>
+                </CTable>
+              </div>
             )}
           </CCardBody>
         </CCard>

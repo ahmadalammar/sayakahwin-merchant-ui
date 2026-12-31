@@ -14,32 +14,32 @@
 // CSS CUSTOM PROPERTIES (Theme Variables)
 // ============================================
 :root {
-  // Primary Brand Colors (from sayakahwin.com logo)
-  --sk-purple: #2D1B4E;
-  --sk-purple-light: #3D2B5E;
-  --sk-purple-dark: #1D0B3E;
-  --sk-pink: #E8A0B0;
-  --sk-pink-light: #F0B8C4;
-  --sk-pink-dark: #D4789C;
+  // Primary Brand Colors (SayaKahwin Botanical Sage, Warm Ivory & Champagne Gold)
+  --sk-purple: #3A4A33;
+  --sk-purple-light: #4F5D46;
+  --sk-purple-dark: #283523;
+  --sk-pink: #C6A86A;
+  --sk-pink-light: #DEC690;
+  --sk-pink-dark: #A68646;
   
   // Background Colors
-  --sk-cream: #FAF8F7;
-  --sk-ivory: #FDFCFB;
-  --sk-bg-light: #F8F6F5;
+  --sk-cream: #F8F5EF;
+  --sk-ivory: #FFFDFC;
+  --sk-bg-light: #F5F2EB;
   
   // Neutral Colors
-  --sk-text-primary: #2D1B4E;
-  --sk-text-secondary: #5A4B6D;
-  --sk-text-muted: #8A7B9D;
-  --sk-border: #E5E0E8;
-  --sk-border-light: #EEEBF0;
+  --sk-text-primary: #262824;
+  --sk-text-secondary: #53584F;
+  --sk-text-muted: #7B8075;
+  --sk-border: #E2DDD2;
+  --sk-border-light: #EDE9DF;
   --sk-white: #FFFFFF;
   
   // Status Colors
-  --sk-success: #28A745;
-  --sk-warning: #FFC107;
-  --sk-danger: #DC3545;
-  --sk-info: #17A2B8;
+  --sk-success: #2F7D4E;
+  --sk-warning: #C58A28;
+  --sk-danger: #C23B3B;
+  --sk-info: #3D6E7A;
   
   // Typography - Standard Dashboard Fonts
   --sk-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -2576,5 +2576,140 @@ a {
   
   .wrapper {
     padding: 0 !important;
+  }
+}
+
+// ============================================
+// B2B PAY-AS-YOU-GO & COMBINED COUPON STUDIO
+// ============================================
+.payg-banner {
+  background: linear-gradient(135deg, #283523 0%, #3A4A33 65%, #4F5D46 100%);
+  color: #F8F5EF;
+  border-radius: 16px;
+  padding: 1.5rem 1.75rem;
+  box-shadow: 0 12px 30px -16px rgba(40, 53, 35, 0.45);
+}
+
+.payg-banner-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: rgba(198, 168, 106, 0.22);
+  border: 1px solid rgba(198, 168, 106, 0.45);
+  color: #F3DFB2;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.28rem 0.75rem;
+  border-radius: 999px;
+}
+
+.payg-tier-card {
+  position: relative;
+  border: 1.5px solid var(--sk-border);
+  border-radius: 14px;
+  background: #FFFDFC;
+  padding: 1.15rem;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+
+  &:hover {
+    border-color: #8FA083;
+    transform: translateY(-1px);
+  }
+
+  &.is-selected {
+    border: 2px solid #3A4A33;
+    background: linear-gradient(180deg, #FFFDFC 0%, #F3F6F0 100%);
+    box-shadow: 0 12px 26px -18px rgba(58, 74, 51, 0.5);
+  }
+}
+
+.payg-addon-tile {
+  border: 1.5px solid var(--sk-border);
+  border-radius: 12px;
+  background: #FFFDFC;
+  padding: 0.9rem 1rem;
+  cursor: pointer;
+  transition: all 0.16s ease;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+
+  &:hover:not(.is-included) {
+    border-color: #8FA083;
+  }
+
+  &.is-selected {
+    border-color: #3A4A33;
+    background: #F4F7F1;
+  }
+
+  &.is-included {
+    background: #F7F5EE;
+    border-style: dashed;
+    border-color: #C6A86A;
+    cursor: default;
+  }
+}
+
+.payg-summary-card {
+  position: sticky;
+  top: 1.25rem;
+  border-radius: 16px;
+  border: 1.5px solid #D5DFCF;
+  background: #FFFDFC;
+  box-shadow: 0 16px 36px -22px rgba(40, 53, 35, 0.35);
+  overflow: hidden;
+}
+
+.payg-summary-header {
+  background: #F3F6F0;
+  border-bottom: 1px solid #E2E9DD;
+  padding: 1.1rem 1.25rem;
+}
+
+.payg-zero-box {
+  background: #EDF5EE;
+  border: 1px solid #BBDAC0;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+}
+
+.payg-strike {
+  text-decoration: line-through;
+  color: var(--sk-text-muted);
+  font-size: 0.82rem;
+}
+
+.payg-sku-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: #F2F5EF;
+  border: 1px solid #D5DFCF;
+  color: #2E3B28;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.2rem 0.58rem;
+  border-radius: 999px;
+  margin: 0.12rem 0.22rem 0.12rem 0;
+}
+
+.payg-license-tier-card {
+  border: 1px solid var(--sk-border);
+  border-radius: 14px;
+  padding: 1.15rem;
+  background: #FFFDFC;
+  height: 100%;
+
+  &.is-current {
+    border: 2px solid #3A4A33;
+    background: #F5F8F2;
   }
 }

@@ -1,11 +1,17 @@
-/**
- * Subscription credit helpers for coupon reservation logic.
- * Pending unredeemed coupons reserve capacity against merchant credits.
- */
+export const getCouponStatus = (coupon) => {
+  if (!coupon) return 'pending'
+  if (coupon.coupon_status === 'revoked') return 'revoked'
+  if (coupon.redeemed === true || coupon.related_event_id || coupon.coupon_status === 'redeemed') {
+    return 'redeemed'
+  }
+  return 'pending'
+}
+
+export const isCouponRedeemed = (coupon) => getCouponStatus(coupon) === 'redeemed'
 
 export const pendingCoupons = (history) => {
   if (!Array.isArray(history)) return []
-  return history.filter((t) => t.transaction_type === 'coupon' && !t.related_event_id)
+  return history.filter((t) => t.transaction_type === 'coupon' && getCouponStatus(t) === 'pending')
 }
 
 export const reservedCredits = (history) => {
@@ -22,12 +28,3 @@ export const couponHistory = (history) => {
   if (!Array.isArray(history)) return []
   return history.filter((t) => t.transaction_type === 'coupon')
 }
-
-export const isCouponRedeemed = (coupon) => {
-  if (!coupon) return false
-  if (coupon.redeemed === true) return true
-  if (coupon.related_event_id) return true
-  return false
-}
-
-export const getCouponStatus = (coupon) => (isCouponRedeemed(coupon) ? 'redeemed' : 'pending')
